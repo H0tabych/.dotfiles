@@ -101,7 +101,7 @@ install_machine_stubs() {
 import sys, tomllib
 p = tomllib.load(open(sys.argv[1], 'rb'))
 print(p['variant'][p['active']]['wallpaper']['file'])" "$repo_root/theme/palette.toml" 2>/dev/null || true)"
-    printf '# Сгенерировано install.sh (DOT-5): путь к обоям активного варианта палитры.\n$wallpaper = %s/theme/wallpapers/%s\n' \
+    printf "# Сгенерировано install.sh (DOT-5): путь к обоям активного варианта палитры.\n\$wallpaper = %s/theme/wallpapers/%s\n" \
       "$repo_root" "${wp_file:-forest-river.jpg}" > "$wp"
   fi
   echo "machine.d заглушки в $machine_dir (правьте под свой хост)"

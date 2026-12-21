@@ -44,22 +44,29 @@ export XDG_CONFIG_HOME="$config_home"
 rt="$(mktemp -d)"; chmod 700 "$rt"   # XDG_RUNTIME_DIR: без него Hyprland/мako отказываются стартовать
 [ "$session" -eq 1 ] || export XDG_RUNTIME_DIR="$rt"
 
+# /etc/os-release принадлежит проверяемому дистрибутиву и может отсутствовать.
+# shellcheck disable=SC1091
 echo "# $(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-?}"); конфиги: $config_home -> $repo_root"
 row приложение итог проверка версия/заметка
 
+# В проверках с bash -c переменные и подстановки раскрывает дочерняя оболочка.
+# shellcheck disable=SC2016
 check install - "симлинки по реестру" bash -c '
   for d in nvim zsh starship foot hypr eww net rofi mako swayosd yazi mpv git MangoHud zathura lazygit btop fzf ai; do
-    [ -L "'"$config_home"'/$d" ] || { echo "нет симлинка $d"; exit 1; }
+    [ -L "$XDG_CONFIG_HOME/$d" ] || { echo "нет симлинка $d"; exit 1; }
   done'
+# shellcheck disable=SC2016
 check install - "команды из скриптов dotfiles в PATH" bash -c 'm=""; for c in hyprctl jq socat playerctl brightnessctl nmcli bluetoothctl wpctl pactl pw-dump makoctl systemd-inhibit notify-send rfkill grim slurp swappy; do command -v $c >/dev/null 2>&1 || m="$m $c"; done; [ -z "$m" ] || { echo "нет:$m"; exit 1; }'
 check install - "нет /nix/store в dotfiles (DOT-1)" bash "$repo_root/checks/scan-forbidden.sh"
 check nvim "nvim --version" "nvim --headless -c quit" nvim --headless -c quit
 check zsh "zsh --version" "zsh -n .zshrc" zsh -n "$ZDOTDIR/.zshrc"
+# shellcheck disable=SC2016
 check zsh - "интерактивный старт (pty), без ошибок" bash -c 'out=$(script -qec "zsh -i -c exit" /dev/null 2>&1 | tr -d "\r"); [ -z "$out" ] || { echo "$out"; exit 1; }'
 check starship "starship --version" "starship explain" starship explain
 check foot "foot --version" "foot --check-config" foot --check-config
 check rofi "rofi -version" "rofi -dump-config" rofi -no-config -config "$config_home/rofi/config.rasi" -dump-config
 check yazi "yazi --version" "yazi --version" yazi --version
+# shellcheck disable=SC2016
 check yazi - "yazi в pty 3 с: тема/конфиг без ошибок" bash -c 'out=$(TERM=xterm-256color script -qec "stty rows 40 cols 120; timeout 3 yazi" /dev/null 2>&1 | tr -d "\r" | sed "s/\x1b[]_P][^\\\\]*\\\\//g; s/\x1b\[[?0-9;]*[a-zA-Z]//g" | grep -aiE "error|invalid|failed|parse|unknown"); [ -z "$out" ] || { echo "$out"; exit 1; }'
 check mpv "mpv --version" "mpv --no-config + include" mpv --config-dir="$config_home/mpv" --list-options
 check git "git --version" "git config --list (читается)" git config --file "$config_home/git/config" --list
@@ -70,8 +77,10 @@ check zathura "zathura --version" "zathura --version" zathura --version
 check mangohud "mangohud --version" "MangoHud.conf читается" bash -c 'MANGOHUD_CONFIGFILE="'"$config_home"'/MangoHud/MangoHud.conf" mangohud --version'
 check hypr "Hyprland --version" "Hyprland --verify-config" Hyprland --verify-config -c "$config_home/hypr/hyprland.lua"
 command -v eww >/dev/null 2>&1 || { row eww SKIP "eww: старт/окна" "нет пакета (в Arch только AUR)"; skip=$((skip + 1)); }
-check eww - "eww/scripts: bash -n" bash -c 'for f in "'"$config_home"'"/eww/scripts/*; do [ -f "$f" ] && head -1 "$f" | grep -q bash && bash -n "$f"; done; true'
-check net - "net/*: bash -n" bash -c 'for f in "'"$config_home"'"/net/*; do [ -f "$f" ] && bash -n "$f"; done'
+# shellcheck disable=SC2016
+check eww - "eww/scripts: bash -n" bash -c 'for f in "$XDG_CONFIG_HOME"/eww/scripts/*; do [ -f "$f" ] && head -1 "$f" | grep -q bash && bash -n "$f"; done; true'
+# shellcheck disable=SC2016
+check net - "net/*: bash -n" bash -c 'for f in "$XDG_CONFIG_HOME"/net/*; do [ -f "$f" ] && bash -n "$f"; done'
 check ai - "ai/gen/gen.py --check" python3 "$config_home/ai/gen/gen.py" --check
 check theme - "theme/gen/gen.py --check" python3 "$repo_root/theme/gen/gen.py" --check
 
@@ -84,18 +93,27 @@ if [ "$live" -eq 1 ]; then
   # Сессионная шина D-Bus (мако, swayosd): на настоящей системе она есть от менеджера сессий.
   if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-daemon >/dev/null 2>&1; then
     dbus-daemon --session --fork --print-address=3 --print-pid=4 3>"$rt/dbus.addr" 4>"$rt/dbus.pid" >/dev/null 2>&1 \
-      && export DBUS_SESSION_BUS_ADDRESS="$(cat "$rt/dbus.addr")"
+      && IFS= read -r DBUS_SESSION_BUS_ADDRESS <"$rt/dbus.addr" && export DBUS_SESSION_BUS_ADDRESS
   fi
   # Системная шина: на настоящей системе — /run/dbus/system_bus_socket (swayosd падает без неё);
   # в контейнере без systemd подставляем вторую сессионную шину.
   if [ ! -S /run/dbus/system_bus_socket ] && command -v dbus-daemon >/dev/null 2>&1; then
     dbus-daemon --session --fork --print-address=3 --print-pid=4 3>"$rt/sysbus.addr" 4>"$rt/sysbus.pid" >/dev/null 2>&1 \
-      && export DBUS_SYSTEM_BUS_ADDRESS="$(cat "$rt/sysbus.addr")"
+      && IFS= read -r DBUS_SYSTEM_BUS_ADDRESS <"$rt/sysbus.addr" && export DBUS_SYSTEM_BUS_ADDRESS
   fi
+  first_wayland_display() {
+    local socket
+    for socket in "$rt"/wayland-[0-9]*; do
+      [ -S "$socket" ] || continue
+      printf '%s\n' "${socket##*/}"
+      return 0
+    done
+    return 1
+  }
   if command -v Hyprland >/dev/null 2>&1; then
     Hyprland -c "$config_home/hypr/hyprland.lua" >"$rt/hypr.log" 2>&1 &
     hp=$!; sleep 6
-    if kill -0 "$hp" 2>/dev/null && ls "$rt"/wayland-[0-9] >/dev/null 2>&1; then
+    if kill -0 "$hp" 2>/dev/null && first_wayland_display >/dev/null; then
       host=Hyprland; row hypr PASS "live-старт Hyprland (6 с живёт)" "-"; pass=$((pass + 1))
     else
       row hypr SKIP "live-старт Hyprland" "$(grep -m1 -o 'what().*' "$rt/hypr.log" | cut -c1-120) (нет GPU/DRM в окружении)"
@@ -107,7 +125,7 @@ if [ "$live" -eq 1 ]; then
     hp=$!; sleep 4
     kill -0 "$hp" 2>/dev/null && host=sway
   fi
-  disp="$(ls "$rt"/wayland-[0-9] 2>/dev/null | head -1 | xargs -r basename)"
+  disp="$(first_wayland_display)"
   if [ -n "$host" ] && [ -n "$disp" ]; then
     export WAYLAND_DISPLAY="$disp"
     echo "# носитель: $host ($disp)"
@@ -146,8 +164,15 @@ fi
 
 if [ "$session" -eq 1 ]; then
   echo "# --session: ${XDG_RUNTIME_DIR:-?} ${WAYLAND_DISPLAY:-?}"
-  hsig="$(ls "$XDG_RUNTIME_DIR/hypr" 2>/dev/null | head -1)"; export HYPRLAND_INSTANCE_SIGNATURE="$hsig"
+  if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+    for instance in "$XDG_RUNTIME_DIR"/hypr/*; do
+      [ -d "$instance" ] || continue
+      export HYPRLAND_INSTANCE_SIGNATURE="${instance##*/}"
+      break
+    done
+  fi
   check hypr "hyprctl version" "сессия Hyprland жива (hyprctl version)" hyprctl version
+  # shellcheck disable=SC2016
   check hypr - "hyprctl configerrors пуст" bash -c '[ -z "$(hyprctl configerrors | tr -d "[:space:]")" ] || { hyprctl configerrors; exit 1; }'
   check hypr - "есть монитор" bash -c 'hyprctl monitors | grep -q "^Monitor"'
   sess_start() { # <приложение> <команда...>: если не запущено — запустить и дать 4 с
@@ -179,6 +204,7 @@ if [ "$session" -eq 1 ]; then
     check mako - "уведомление дошло (makoctl list)" bash -c 'makoctl list | grep -q "A15"'
   fi
   if command -v grim >/dev/null 2>&1; then
+    # shellcheck disable=SC2016
     check grim - "снимок экрана (grim)" bash -c 'f=$(mktemp --suffix=.png) && timeout 20 grim "$f" && [ -s "$f" ]'
   fi
 fi
