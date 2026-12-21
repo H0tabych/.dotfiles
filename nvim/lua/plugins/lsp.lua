@@ -1,5 +1,5 @@
 -- LSP-клиент (R6.12). Серверы — только из глобального запасного набора
--- lsp-global.nix (DEV-1): nixd, clangd, pyright, ruff, lua_ls, bashls.
+-- lsp-global.nix (DEV-1): nixd, clangd, pyright, ruff, lua_ls, bashls, squawk.
 -- rust_analyzer — ТОЛЬКО если бинарник есть в PATH (DEV-4: приходит из
 -- проектного окружения, не глобально) — иначе ссылка на отсутствующий в
 -- PATH бинарник (DEV-9).
@@ -24,15 +24,14 @@ return {
       table.insert(servers, "rust_analyzer")
     end
 
-    -- ПРОВЕРИТЬ: sqlfluff не входит в стандартный набор nvim-lspconfig —
-    -- `sqlfluff lsp` заявлен разработчиком, но живым запуском здесь не
-    -- подтверждён (нет проекта с sqlfluff на этой машине).
-    if vim.fn.executable("sqlfluff") == 1 then
-      vim.lsp.config("sqlfluff", {
-        cmd = { "sqlfluff", "lsp" },
+    -- SQLFluff 4.5.0 не имеет команды lsp. Squawk понимает локальные
+    -- определения таблиц и CTE без подключения к PostgreSQL.
+    if vim.fn.executable("squawk") == 1 then
+      vim.lsp.config("squawk", {
+        cmd = { "squawk", "server" },
         filetypes = { "sql" },
       })
-      table.insert(servers, "sqlfluff")
+      table.insert(servers, "squawk")
     end
 
     vim.lsp.enable(servers)
