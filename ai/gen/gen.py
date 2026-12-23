@@ -175,6 +175,11 @@ def render(servers: dict) -> dict[str, str]:
                 continue
             rows.append(f"mcp_servers.{n}.command={json.dumps(s['command'])}")
             rows.append(f"mcp_servers.{n}.args={json.dumps(s.get('args', []))}")
+            # Codex фильтрует окружение stdio. Только браузеру нужны сокет
+            # Wayland и каталог постоянного профиля агента (AI-SBX-15).
+            if s["command"] == "playwright-mcp":
+                env_vars = ["XDG_STATE_HOME", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE"]
+                rows.append(f"mcp_servers.{n}.env_vars={json.dumps(env_vars)}")
         head = (
             "# Сгенерировано ai/gen/gen.py из ai/mcp-servers.toml — не править руками (AI-CTX-3).\n"
             "# Переопределения конфигурации Codex (stdio-серверы MCP): `codex -c <строка>`.\n"

@@ -8,3 +8,4 @@ mcp_servers.lsp-rust.command="code-context-lsp"
 mcp_servers.lsp-rust.args=["rust"]
 mcp_servers.playwright.command="playwright-mcp"
 mcp_servers.playwright.args=[]
+mcp_servers.playwright.env_vars=["XDG_STATE_HOME", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE"]
