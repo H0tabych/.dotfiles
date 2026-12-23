@@ -2,6 +2,7 @@
 // (REGISTRY.md). Генерируется только тема themes/glass-tide.json (theme/gen). Шрифты здесь не
 // задаются: имена шрифтов вне генератора запрещены (DSN-TOK-8) — действуют умолчания Zed.
 {
+  "diff_view_style": "split",
   "agent": {
     "default_model": {
       "provider": "ollama",
