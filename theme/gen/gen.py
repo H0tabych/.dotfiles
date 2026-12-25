@@ -156,6 +156,9 @@ PROFILE_EFFECTS = {
 HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 REQUIRED_FONT_SIZES = {"sm", "md", "lg", "mono", "display"}
 NEUTRAL_ORDER = ["crust", "mantle", "base", "surface0", "surface1", "surface2"]
+# DSN-COL-4: минимум WCAG и модуль Lc. У ANSI индекс 0 в regular — фон.
+TEXT_LIMITS = {"text": (7.0, 75), "subtext1": (7.0, 65), "subtext0": (4.5, 55), "overlay1": (4.5, 40)}
+SEMANTIC_ROLES = ("success", "warning", "error", "info", "special", "teal", "accent_warm")
 
 
 class CheckError(Exception):
@@ -188,6 +191,26 @@ def wcag_contrast(fg_hex: str, bg_hex: str) -> float:
     l1, l2 = relative_luminance(fg_hex), relative_luminance(bg_hex)
     lighter, darker = max(l1, l2), min(l1, l2)
     return (lighter + 0.05) / (darker + 0.05)
+
+
+def apca_lc(fg_hex: str, bg_hex: str) -> float:
+    """Знаковый Lc для непрозрачной пары sRGB. У светлого текста знак минус.
+
+    Формула Andrew Somers, APCA-W3 0.0.98G-4g (apca-w3 0.1.9).
+    https://github.com/Myndex/SAPC-APCA/blob/master/documentation/APCA-W3-LaTeX.md
+    """
+    def luminance(color: str) -> float:
+        # У APCA своя степенная кривая, отличная от линейной яркости WCAG 2.
+        r, g, b = hex_to_rgb01(color)
+        y = 0.2126729 * r**2.4 + 0.7151522 * g**2.4 + 0.0721750 * b**2.4
+        return y + max(0.0, 0.022 - y) ** 1.414
+
+    fg, bg = luminance(fg_hex), luminance(bg_hex)
+    bg_exp, fg_exp = (0.56, 0.57) if bg > fg else (0.65, 0.62)
+    contrast = 1.14 * (bg**bg_exp - fg**fg_exp)
+    if abs(contrast) < 0.1:
+        return 0.0
+    return 100 * (contrast - math.copysign(0.027, contrast))
 
 
 def blend(fg_alpha_hex: str, alpha: float, bg_hex: str) -> str:
@@ -259,6 +282,16 @@ def check_schema(p: dict) -> list[str]:
     for table in ("neutral", "semantic", "ansi", "glass", "blur", "font", "shape", "motion", "notify"):
         if table not in p:
             errs.append(f"схема: отсутствует таблица [{table}]")
+    if not p.get("variant"):
+        errs.append("схема: отсутствуют варианты обоев")
+    for table, required in (("neutral", (*NEUTRAL_ORDER, *TEXT_LIMITS)), ("semantic", (*SEMANTIC_ROLES, "on_accent"))):
+        for role in required:
+            if role not in p.get(table, {}):
+                errs.append(f"схема: отсутствует {table}.{role}")
+    for profile in PROFILES:
+        for level in ("bar", "window", "popup"):
+            if level not in p.get("glass", {}).get(profile, {}):
+                errs.append(f"схема: отсутствует glass.{profile}.{level}")
     if "motion" in p:
         errs += check_motion(p["motion"])
     for role, val in p.get("neutral", {}).items():
@@ -288,6 +321,9 @@ def check_schema(p: dict) -> list[str]:
             errs.append(f"схема: variant.{name}.accent не HEX")
         if "wallpaper" not in variant or "file" not in variant["wallpaper"] or "sha256" not in variant["wallpaper"]:
             errs.append(f"схема: variant.{name}.wallpaper требует file и sha256")
+        for key in ("bar", "screen", "bar_sharp", "screen_sharp"):
+            if key not in variant.get("probe", {}):
+                errs.append(f"схема: отсутствует variant.{name}.probe.{key}")
         for probe_key, val in variant.get("probe", {}).items():
             if not HEX_RE.match(val):
                 errs.append(f"схема: variant.{name}.probe.{probe_key} не HEX: {val!r}")
@@ -304,77 +340,73 @@ def check_monotonic(p: dict) -> list[str]:
     return errs
 
 
-# DSN-COL-4: минимальные пороги (WCAG ratio); APCA (Lc) в этой версии
-# генератора не проверяется как блокирующий порог — реализация SAPC здесь
-# приближённая и не сверена с эталонной (ПРОВЕРИТЬ), выводится только
-# информационно отдельным скриптом при необходимости.
-CONTRAST_RULES = [
-    # (роль, мин. WCAG, описание)
-    ("text", 7.0, "text"),
-    ("subtext1", 7.0, "subtext1"),
-    ("subtext0", 4.5, "subtext0"),
-    ("overlay1", 4.5, "overlay1 / ansi.bright[0]"),
-]
-SEMANTIC_TEXT_RULES = [("success", 4.5), ("warning", 4.5), ("error", 4.5), ("info", 4.5), ("special", 4.5)]
-
-
 def check_contrast(p: dict) -> list[str]:
+    """DSN-COL-4, DSN-TOK-3. Пороги сравниваются до округления для отчёта."""
     errs: list[str] = []
-    neutral = p["neutral"]
-    semantic = p["semantic"]
-    on_accent = semantic["on_accent"]
-    profiles = {k: v for k, v in p["glass"].items() if k != "rim"}
+    neutral, semantic = p["neutral"], p["semantic"]
+
+    def check(where: str, role: str, fg: str, bg: str, min_ratio: float, min_lc: int = 0) -> None:
+        label = f"DSN-COL-4: {where}: {role} на фоне {bg}"
+        ratio = wcag_contrast(fg, bg)
+        if ratio < min_ratio:
+            errs.append(f"{label} даёт WCAG {ratio:.3f}:1, нужно >= {min_ratio}:1")
+        if min_lc:
+            lc = apca_lc(fg, bg)
+            if abs(lc) < min_lc:
+                errs.append(f"{label} даёт APCA Lc {lc:+.3f}, нужно |Lc| >= {min_lc}")
+
+    # Цвета сплошных поверхностей не зависят от обоев и эффектов.
+    check("selection", "text", neutral["text"], neutral["surface2"], 7.0)
+    check("switch/off", "text", neutral["text"], neutral["surface1"], 3.0)
+    for role in SEMANTIC_ROLES:
+        check(f"semantic.{role}", "on_accent", semantic["on_accent"], semantic[role], 7.0)
 
     for vname, variant in p["variant"].items():
         probe = variant["probe"]
         accent = variant["accent"]
-        for pname, alphas in profiles.items():
-            blur_enabled = p["blur"].get(pname, {}).get("enabled", pname == "ac")
-            screen_probe = probe["screen"] if blur_enabled else probe["screen_sharp"]
-            bar_probe = probe["bar"] if blur_enabled else probe["bar_sharp"]
+        check(f"{vname}/accent", "on_accent", semantic["on_accent"], accent, 7.0)
+        for surface in ("surface0", "surface1"):
+            check(f"{vname}/workspace/{surface}", "accent", accent, neutral[surface], 3.0)
 
-            def worst(level_alpha: float, level_probe: str, surface_hex: str) -> str:
-                return blend(surface_hex, level_alpha, level_probe)
+        for pname in PROFILES:
+            alphas = p["glass"][pname]
+            blur = p["blur"].get(pname, {}).get("enabled", pname == "ac")
+            screen = probe["screen" if blur else "screen_sharp"]
+            bar = probe["bar" if blur else "bar_sharp"]
+            # L1/L2 — base. На L3 в шаблонах используется mantle (§2.1).
+            # Дополнительно проверяем контрольную заливку base из S.3.
+            backgrounds = {
+                "bar": blend(neutral["base"], alphas["bar"], bar),
+                "window": blend(neutral["base"], alphas["window"], screen),
+                "popup": blend(neutral["mantle"], alphas["popup"], screen),
+                "popup-base": blend(neutral["base"], alphas["popup"], screen),
+            }
+            prefix = f"{vname}/{pname}"
+            for level, bg in backgrounds.items():
+                where = f"{prefix}/{level}"
+                for role, limits in TEXT_LIMITS.items():
+                    check(where, role, neutral[role], bg, *limits)
+                for role in SEMANTIC_ROLES:
+                    check(where, f"semantic.{role}", semantic[role], bg, 4.5, 45)
+                check(where, "accent", accent, bg, 4.5, 45)
 
-            # L1 (панель) и L2/L3 (окно/попап) — worst-case фон под текстом
-            bg_bar = worst(alphas["bar"], bar_probe, neutral["base"])
-            bg_window = worst(alphas["window"], screen_probe, neutral["base"])
-            bg_popup = worst(alphas["popup"], screen_probe, neutral["mantle"])
+            # Терминал (L2). Проверяем фактические элементы обеих таблиц,
+            # даже если сейчас их значения совпадают с другими ролями.
+            window = backgrounds["window"]
+            for group in ("regular", "bright"):
+                start = 1 if group == "regular" else 0
+                for i, fg in enumerate(p["ansi"][group][start:], start):
+                    check(f"{prefix}/window", f"ansi.{group}[{i}]", fg, window, 4.5, 40 if i == 0 else 45)
 
-            for role, min_ratio, label in CONTRAST_RULES:
-                fg = neutral[role]
-                for level_name, bg in (("bar", bg_bar), ("window", bg_window), ("popup", bg_popup)):
-                    if level_name == "bar" and role in ("subtext0",):
-                        continue  # DSN-MAT-2: вторичный текст не на L1 при низкой тонировке
-                    ratio = wcag_contrast(fg, bg)
-                    if ratio < min_ratio:
-                        errs.append(
-                            f"DSN-COL-4: {vname}/{pname}/{level_name}: {label} на фоне {bg} "
-                            f"даёт {ratio:.2f}:1, нужно >= {min_ratio}:1"
-                        )
-
-            for role, min_ratio in SEMANTIC_TEXT_RULES:
-                fg = semantic[role]
-                ratio = wcag_contrast(fg, bg_window)
-                if ratio < min_ratio:
-                    errs.append(
-                        f"DSN-COL-4: {vname}/{pname}: semantic.{role} на фоне окна {bg_window} "
-                        f"даёт {ratio:.2f}:1, нужно >= {min_ratio}:1"
-                    )
-                ratio_on = wcag_contrast(on_accent, semantic[role])
-                if ratio_on < 7.0:
-                    errs.append(
-                        f"DSN-COL-4: {vname}: on_accent на {role} даёт {ratio_on:.2f}:1, нужно >= 7:1"
-                    )
-
-            ratio_on_accent = wcag_contrast(on_accent, accent)
-            if ratio_on_accent < 7.0:
-                errs.append(f"DSN-COL-4: {vname}: on_accent на accent даёт {ratio_on_accent:.2f}:1, нужно >= 7:1")
-
-            ratio_sel = wcag_contrast(neutral["text"], neutral["surface2"])
-            if ratio_sel < 7.0:
-                errs.append(f"DSN-COL-4: text на selection (surface2) даёт {ratio_sel:.2f}:1, нужно >= 7:1")
-
+            # Индикаторы рядом с их заливкой: рамка Hyprland, рабочий стол,
+            # переключатель сети и полоса SwayOSD поверх тонированного L3.
+            for role, color in (("accent", accent), ("accent_warm", semantic["accent_warm"])):
+                check(f"{prefix}/focus", role, blend(color, 0.95, window), window, 3.0)
+            popup = backgrounds["popup"]
+            check(f"{prefix}/workspace", "accent", accent, backgrounds["bar"], 3.0)
+            check(f"{prefix}/switch/on", "accent", accent, popup, 3.0)
+            trough = blend(neutral["surface0"], alphas["window"], popup)
+            check(f"{prefix}/progress", "accent", accent, trough, 3.0)
     return errs
 
 
