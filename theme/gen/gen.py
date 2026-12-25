@@ -75,12 +75,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import math
 import re
 import sys
 import tomllib
 import zipfile
 from pathlib import Path
 from string import Template
+from typing import TypeGuard
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PALETTE_PATH = REPO_ROOT / "theme" / "palette.toml"
@@ -225,11 +227,40 @@ def hue_diff(a: float, b: float) -> float:
 
 # ------------------------------------------------------------------- checks --
 
+def check_motion(motion: dict) -> list[str]:
+    if not isinstance(motion, dict):
+        return ["схема: [motion] должна быть таблицей"]
+
+    def finite_number(value: object) -> TypeGuard[int | float]:
+        # bool в Python — подкласс int, а в Lua не участвует в арифметике.
+        return type(value) is int or (type(value) is float and math.isfinite(value))
+
+    errs = []
+    for key, low, high in (
+        ("in_ms", 200, 300), ("out_ms", 150, 200),
+        ("workspace_ms", 300, 350), ("fade_ms", 1, 250),
+    ):
+        value = motion.get(key)
+        if type(value) is not int or not low <= value <= high:
+            errs.append(f"DSN-MOT-1: motion.{key} требует целое число от {low} до {high} мс")
+    curve = motion.get("curve")
+    if not isinstance(curve, list) or len(curve) != 4 or not all(map(finite_number, curve)):
+        errs.append("DSN-MOT-1: motion.curve требует четыре конечных числа")
+    elif not (0 <= curve[0] <= 1 and 0 <= curve[2] <= 1):
+        errs.append("DSN-MOT-1: координаты x в motion.curve должны быть в [0,1]")
+    factor = motion.get("battery_factor")
+    if not finite_number(factor) or not 0 < factor <= 1:
+        errs.append("DSN-MOT-3: motion.battery_factor должен быть в (0,1]")
+    return errs
+
+
 def check_schema(p: dict) -> list[str]:
     errs = []
     for table in ("neutral", "semantic", "ansi", "glass", "blur", "font", "shape", "motion", "notify"):
         if table not in p:
             errs.append(f"схема: отсутствует таблица [{table}]")
+    if "motion" in p:
+        errs += check_motion(p["motion"])
     for role, val in p.get("neutral", {}).items():
         if not HEX_RE.match(val):
             errs.append(f"схема: neutral.{role} не HEX: {val!r}")
@@ -361,6 +392,11 @@ LITERAL_HEX_RE = re.compile(r"#[0-9A-Fa-f]{6}\b")
 # (?<![.\w]) исключает вызовы вида t.rgba(role, a)/t.argb(role, a) (theme.lua,
 # DSN-S4): это обращение к функции-токену, а не цветовой литерал.
 LITERAL_RGB_RE = re.compile(r"(?<![.\w])rgba?\(")
+# Только поля анимации Hyprland. Числа в названиях стилей (popin 92%) допустимы.
+LITERAL_SPEED_RE = re.compile(r"\bhl\.animation\s*\(\s*\{[^}]*?\bspeed\s*=\s*(?:speed\s*\(\s*)?[+-]?(?:\d|\.\d)")
+LITERAL_CURVE_RE = re.compile(
+    r"""\bhl\.curve\s*\(\s*["']glass["']\s*,\s*\{[^}]*?\bpoints\s*=\s*\{\s*\{\s*[+-]?(?:\d|\.\d)"""
+)
 
 # Исключение 2026-10-21: сторонние брендовые цвета — это не состояние UI и
 # не роль палитры (см. комментарий у .launcher в theme/gen/templates/eww-style.css.tmpl),
@@ -409,6 +445,12 @@ def check_literals(p: dict) -> list[str]:
             errs.append(f"DSN-TOK-8: литерал цвета {m.group(0)} в {path.relative_to(REPO_ROOT)}")
         for m in LITERAL_RGB_RE.finditer(text):
             errs.append(f"DSN-TOK-8: литерал rgb()/rgba() в {path.relative_to(REPO_ROOT)}")
+        if path == REPO_ROOT / "hypr" / "hyprland.lua":
+            lua = re.sub(r"--[^\n]*", "", text)
+            if LITERAL_SPEED_RE.search(lua):
+                errs.append("DSN-TOK-8: литерал длительности анимации в hypr/hyprland.lua")
+            if LITERAL_CURVE_RE.search(lua):
+                errs.append("DSN-TOK-8: литерал кривой glass в hypr/hyprland.lua")
         for name in font_names:
             # Имя шрифта как отдельное слово: «Inter» не должно срабатывать на «Interface».
             if name and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text):
@@ -508,6 +550,8 @@ def flatten_tokens(p: dict, variant_name: str, profile_name: str) -> dict[str, s
     tokens["line_ui"] = str(font["line"]["ui"])
     tokens["line_mono"] = str(font["line"]["mono"])
 
+    for axis, value in zip(("x1", "y1", "x2", "y2"), motion["curve"], strict=True):
+        tokens[f"motion_{axis}"] = str(value)
     tokens["motion_in"] = str(motion["in_ms"])
     tokens["motion_out"] = str(motion["out_ms"])
     tokens["motion_workspace"] = str(motion["workspace_ms"])

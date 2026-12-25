@@ -1,5 +1,5 @@
 -- Сгенерировано theme/gen/gen.py из theme/palette.toml (вариант forest, профиль ac) — не редактируйте
--- require("theme") (DESIGN_SYSTEM.md P.3.1): роли цвета и геометрия для hyprland.lua.
+-- require("theme") (DESIGN_SYSTEM.md P.3.1): роли цвета, геометрия и движение для hyprland.lua.
 local M = {}
 
 M.c = {
@@ -44,5 +44,12 @@ M.border = { window = 2, rim = 1 }
 M.radius = { window = 12 }
 M.shadow = { range = 20, power = 3, active = 0.55, inactive = 0.3 }
 M.dim = 0.08
+M.motion = {
+  curve = { { 0.22, 1.0 }, { 0.36, 1.0 } },
+  in_ms = 300,
+  out_ms = 180,
+  workspace_ms = 350,
+  fade_ms = 250,
+}
 
 return M

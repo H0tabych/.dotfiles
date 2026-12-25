@@ -56,11 +56,16 @@ hl.config({
   },
 })
 
-hl.curve("glass", { type = "bezier", points = { {0.22, 1.0}, {0.36, 1.0} } })
-hl.animation({ leaf = "windowsIn",  enabled = true, speed = 3.0 * fx.k, bezier = "glass", style = "popin 92%" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.8 * fx.k, bezier = "glass", style = "popin 92%" })
-hl.animation({ leaf = "fade",       enabled = true, speed = 2.5 * fx.k, bezier = "glass" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 3.5 * fx.k, bezier = "glass", style = "slidevert" })
+-- Hyprland задаёт длительность в десятых долях секунды (DSN-MOT-1, DSN-MOT-3).
+local function speed(ms)
+  return ms / 100 * fx.k
+end
+
+hl.curve("glass", { type = "bezier", points = t.motion.curve })
+hl.animation({ leaf = "windowsIn",  enabled = true, speed = speed(t.motion.in_ms),        bezier = "glass", style = "popin 92%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = speed(t.motion.out_ms),       bezier = "glass", style = "popin 92%" })
+hl.animation({ leaf = "fade",       enabled = true, speed = speed(t.motion.fade_ms),      bezier = "glass" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = speed(t.motion.workspace_ms), bezier = "glass", style = "slidevert" })
 
 -- Стекло поверхностей оболочки (DSN-MAT-7, раздел 8 — панель/лаунчер/уведомления/OSD не исключения)
 for _, ns in ipairs({ "eww-bar", "eww-panel", "rofi", "notifications", "swayosd" }) do

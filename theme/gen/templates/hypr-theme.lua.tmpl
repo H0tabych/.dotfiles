@@ -1,4 +1,4 @@
--- require("theme") (DESIGN_SYSTEM.md P.3.1): роли цвета и геометрия для hyprland.lua.
+-- require("theme") (DESIGN_SYSTEM.md P.3.1): роли цвета, геометрия и движение для hyprland.lua.
 local M = {}
 
 M.c = {
@@ -43,5 +43,12 @@ M.border = { window = ${border_window}, rim = ${border_rim} }
 M.radius = { window = ${radius_window} }
 M.shadow = { range = ${shadow_range}, power = ${shadow_power}, active = ${shadow_active}, inactive = ${shadow_inactive} }
 M.dim = ${dim}
+M.motion = {
+  curve = { { ${motion_x1}, ${motion_y1} }, { ${motion_x2}, ${motion_y2} } },
+  in_ms = ${motion_in},
+  out_ms = ${motion_out},
+  workspace_ms = ${motion_workspace},
+  fade_ms = ${motion_fade},
+}
 
 return M
