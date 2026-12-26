@@ -193,25 +193,25 @@ tooltip label {
     color: @error;
 }
 
-/* Яркость: плавный переход overlay0 → warning (тусклый экран — не тревога). */
+/* Яркость плавно меняет цвет от overlay1 до warning (DSN-COL-4). */
 .bright {
-    color: @overlay0;
+    color: @overlay1;
 }
 
 .bright.s20 {
-    color: mix(@overlay0, @warning, 0.2);
+    color: mix(@overlay1, @warning, 0.2);
 }
 
 .bright.s40 {
-    color: mix(@overlay0, @warning, 0.4);
+    color: mix(@overlay1, @warning, 0.4);
 }
 
 .bright.s60 {
-    color: mix(@overlay0, @warning, 0.6);
+    color: mix(@overlay1, @warning, 0.6);
 }
 
 .bright.s80 {
-    color: mix(@overlay0, @warning, 0.8);
+    color: mix(@overlay1, @warning, 0.8);
 }
 
 .bright.s100 {
@@ -343,6 +343,10 @@ tooltip label {
     min-height: 20px;
 }
 
+.switch.on .knob {
+    background-color: @on_accent;
+}
+
 .nets {
     min-height: 120px;
 }
@@ -366,7 +370,7 @@ tooltip label {
 }
 
 .ico.dim {
-    color: @overlay0;
+    color: @overlay1;
 }
 
 .catcher {
@@ -391,7 +395,7 @@ calendar.highlight {
 }
 
 calendar:indeterminate {
-    color: @overlay0;
+    color: @overlay1;
 }
 
 calendar:selected {
