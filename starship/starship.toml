@@ -4,7 +4,7 @@ add_newline = false
 palette = "glass_tide"
 format = "$directory$git_branch$git_state$git_status$character"
 right_format = "$cmd_duration$status$nix_shell$python"
-command_timeout = 50
+command_timeout = 20
 scan_timeout = 10
 
 [palettes.glass_tide]
