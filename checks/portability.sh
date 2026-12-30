@@ -238,8 +238,17 @@ if [ "$session" -eq 1 ]; then
     "$config_home/eww/scripts/netpanel" close >/dev/null 2>&1
   fi
   if command -v foot >/dev/null 2>&1; then
-    (setsid foot -e sleep 20 >"$rt/foot.log" 2>&1 </dev/null &); sleep 3
-    check foot - "окно foot в сессии (hyprctl clients)" bash -c 'hyprctl clients | grep -q "class: foot"'
+    # На программном рендере окно может появиться позже трёх секунд.
+    # Проверяем PID тестового клиента, даже если в сессии уже открыт Foot.
+    setsid foot -e sleep 20 >"$rt/foot.log" 2>&1 </dev/null &
+    foot_pid=$!
+    # shellcheck disable=SC2016
+    check foot - "окно foot в сессии (hyprctl clients)" timeout 15 bash -c '
+      while kill -0 "$1" 2>/dev/null; do
+        if hyprctl -j clients | jq -e --argjson pid "$1" "$2" >/dev/null; then exit 0; fi
+        sleep 0.25
+      done
+      exit 1' bash "$foot_pid" 'any(.[]; .pid == $pid and .class == "foot" and .mapped == true)'
   fi
   if command -v notify-send >/dev/null 2>&1 && command -v makoctl >/dev/null 2>&1; then
     notify-send -a portability "A15" "проверка" 2>/dev/null; sleep 1
