@@ -23,9 +23,12 @@ row() { printf '%-10s %-5s %-34s %s\n' "$1" "$2" "$3" "$4"; }
 check() {
   local app="$1" vcmd="$2" desc="$3"; shift 3
   local bin="${1}" ver out rc
-  if ! command -v "$bin" >/dev/null 2>&1; then
-    row "$app" SKIP "$desc" "нет пакета ($bin)"; skip=$((skip + 1)); return
-  fi
+  local tool
+  for tool in "$bin" "${vcmd%% *}"; do
+    if [ "$tool" != "-" ] && ! command -v "$tool" >/dev/null 2>&1; then
+      row "$app" SKIP "$desc" "нет пакета ($tool)"; skip=$((skip + 1)); return
+    fi
+  done
   ver="-"
   [ "$vcmd" != "-" ] && ver="$($vcmd 2>/dev/null | head -1 | sed 's/\x1b\[[0-9;]*m//g' | tr -s ' ' | cut -c1-40)"
   out="$(timeout 120 "$@" 2>&1)"; rc=$?
@@ -52,28 +55,60 @@ row приложение итог проверка версия/заметка
 # В проверках с bash -c переменные и подстановки раскрывает дочерняя оболочка.
 # shellcheck disable=SC2016
 check install - "симлинки по реестру" bash -c '
-  for d in nvim zsh starship foot hypr eww net rofi mako swayosd yazi mpv git MangoHud zathura lazygit btop fzf ai; do
-    [ -L "$XDG_CONFIG_HOME/$d" ] || { echo "нет симлинка $d"; exit 1; }
-  done'
+  link() {
+    [ -L "$1" ] && [ "$1" -ef "$2" ] || { echo "нет ожидаемой ссылки $1"; exit 1; }
+  }
+  for d in nvim zsh starship foot hypr eww net rofi mako swayosd yazi mpv git MangoHud zathura zed lazygit btop fzf ai; do
+    link "$XDG_CONFIG_HOME/$d" "$1/${d,,}"
+  done
+  link "$HOME/.agents/AGENTS.md" "$1/ai/AGENTS.md"
+  link "$HOME/.codex/AGENTS.md" "$1/ai/AGENTS.md"
+  link "$HOME/.claude/CLAUDE.md" "$1/ai/CLAUDE.md"
+  for skill in "$1"/ai/skills/*; do
+    [ -d "$skill" ] || continue
+    link "$HOME/.agents/skills/${skill##*/}" "$skill"
+    link "$HOME/.claude/skills/${skill##*/}" "$skill"
+  done' bash "$repo_root"
 # shellcheck disable=SC2016
 check install - "команды из скриптов dotfiles в PATH" bash -c 'm=""; for c in hyprctl jq socat playerctl brightnessctl nmcli bluetoothctl wpctl pactl pw-dump makoctl systemd-inhibit notify-send rfkill grim slurp swappy; do command -v $c >/dev/null 2>&1 || m="$m $c"; done; [ -z "$m" ] || { echo "нет:$m"; exit 1; }'
 check install - "нет /nix/store в dotfiles (DOT-1)" bash "$repo_root/checks/scan-forbidden.sh"
-check nvim "nvim --version" "nvim --headless -c quit" nvim --headless -c quit
+# При ошибке init.lua простой :quit тоже может вернуть 0.
+check nvim "nvim --version" "nvim --headless без ошибок" nvim --headless -c 'if !empty(v:errmsg) | cquit 1 | endif' -c quit
 check zsh "zsh --version" "zsh -n .zshrc" zsh -n "$ZDOTDIR/.zshrc"
 # shellcheck disable=SC2016
-check zsh - "интерактивный старт (pty), без ошибок" bash -c 'out=$(script -qec "zsh -i -c exit" /dev/null 2>&1 | tr -d "\r"); [ -z "$out" ] || { echo "$out"; exit 1; }'
+check zsh "zsh --version" "интерактивный старт (pty), без ошибок" bash -o pipefail -c '
+  out=$(script -qec "zsh -i -c true" /dev/null </dev/null 2>&1 | tr -d "\r")
+  rc=$?
+  [ "$rc" -eq 0 ] && [ -z "$out" ] || { echo "zsh: код $rc $out"; exit 1; }'
 check starship "starship --version" "starship explain" starship explain
 check foot "foot --version" "foot --check-config" foot --check-config
 check rofi "rofi -version" "rofi -dump-config" rofi -no-config -config "$config_home/rofi/config.rasi" -dump-config
 check yazi "yazi --version" "yazi --version" yazi --version
 # shellcheck disable=SC2016
-check yazi - "yazi в pty 3 с: тема/конфиг без ошибок" bash -c 'out=$(TERM=xterm-256color script -qec "stty rows 40 cols 120; timeout 3 yazi" /dev/null 2>&1 | tr -d "\r" | sed "s/\x1b[]_P][^\\\\]*\\\\//g; s/\x1b\[[?0-9;]*[a-zA-Z]//g" | grep -aiE "error|invalid|failed|parse|unknown"); [ -z "$out" ] || { echo "$out"; exit 1; }'
+check yazi "yazi --version" "yazi в pty 3 с: тема/конфиг без ошибок" bash -c '
+  raw=$(TERM=xterm-256color script -qec "stty rows 40 cols 120 && timeout 3 yazi" /dev/null </dev/null 2>&1)
+  rc=$?
+  [ "$rc" -eq 124 ] || { echo "yazi: ранний выход, код $rc"; exit 1; }
+  out=$(printf "%s" "$raw" | tr -d "\r" | sed "s/\x1b[]_P][^\\\\]*\\\\//g; s/\x1b\[[?0-9;]*[a-zA-Z]//g" | grep -aiE "error|invalid|failed|parse|unknown"); [ -z "$out" ] || { echo "$out"; exit 1; }'
 check mpv "mpv --version" "mpv --no-config + include" mpv --config-dir="$config_home/mpv" --list-options
 check git "git --version" "git config --list (читается)" git config --file "$config_home/git/config" --list
 check lazygit "lazygit --version" "конфиг парсится (без tty)" bash -c 'lazygit --use-config-file="'"$config_home"'/lazygit/config.yml" --version'
 check btop "btop --version" "btop --version" btop --version
 check fzf "fzf --version" "fzf --zsh" bash -c 'fzf --zsh >/dev/null'
 check zathura "zathura --version" "zathura --version" zathura --version
+zed_bin=zeditor
+if ! command -v zeditor >/dev/null 2>&1 && command -v zed >/dev/null 2>&1; then zed_bin=zed; fi
+check zed "$zed_bin --version" "версия редактора" "$zed_bin" --version
+# В файлах реестра комментарии занимают отдельные строки. Сохраняем // в URL.
+check zed - "настройки и тема Glass Tide" python3 -c '
+import json, pathlib, sys
+def load(name):
+    lines = (pathlib.Path(sys.argv[1]) / name).read_text(encoding="utf-8").splitlines()
+    return json.loads("\n".join(s for s in lines if not s.lstrip().startswith("//")))
+load("settings.json")
+if not any(t["name"] == "Glass Tide" for t in load("themes/glass-tide.json")["themes"]):
+    sys.exit("нет темы Glass Tide")
+' "$config_home/zed"
 check mangohud "mangohud --version" "MangoHud.conf читается" bash -c 'MANGOHUD_CONFIGFILE="'"$config_home"'/MangoHud/MangoHud.conf" mangohud --version'
 check hypr "Hyprland --version" "Hyprland --verify-config" Hyprland --verify-config -c "$config_home/hypr/hyprland.lua"
 command -v eww >/dev/null 2>&1 || { row eww SKIP "eww: старт/окна" "нет пакета (в Arch только AUR)"; skip=$((skip + 1)); }

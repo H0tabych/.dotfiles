@@ -6,7 +6,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 
-APPS=(nvim zsh starship foot hypr eww net rofi mako swayosd yazi mpv git mangohud zathura lazygit btop fzf ai)
+APPS=(nvim zsh starship foot hypr eww net rofi mako swayosd yazi mpv git mangohud zathura zed lazygit btop fzf ai)
 
 # Некоторые приложения ждут каталог не в нижнем регистре — REGISTRY.md.
 declare -A TARGET_NAME=(
@@ -18,7 +18,7 @@ check_deps() {
 Пакеты для менеджера пакетов дистрибутива (имена проверены на Arch Linux, R9.5; в других
 дистрибутивах могут отличаться):
   приложения реестра: neovim zsh starship foot hyprland rofi mako swayosd yazi mpv git mangohud
-                      zathura zathura-pdf-mupdf lazygit btop fzf
+                      zathura zathura-pdf-mupdf zed (команда zeditor) lazygit btop fzf
   eww-панель:         eww из master (Arch: AUR `eww-git`; AUR-пакет `eww` 0.6.0 старее и не разбирает
                       `:focusable "none"`); нужны GTK3 и gtk-layer-shell
                       jq socat playerctl brightnessctl networkmanager bluez bluez-utils wireplumber
@@ -74,6 +74,7 @@ link_path() {
 
 link_agent_paths() {
   link_path "$repo_root/ai/AGENTS.md" "$HOME/.agents/AGENTS.md"
+  link_path "$repo_root/ai/AGENTS.md" "$HOME/.codex/AGENTS.md"
   link_path "$repo_root/ai/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
   local skill name
   for skill in "$repo_root"/ai/skills/*/; do
