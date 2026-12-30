@@ -72,6 +72,33 @@ link_path() {
   echo "linked $dest -> $src"
 }
 
+# DOT-8, DSN-PWR-7. В Git лежат файлы четырёх профилей, но сами ссылки
+# создаются локально. Чтение профиля без аргументов не перезапускает сессию.
+install_profile_links() {
+  local profile
+  profile="$("$repo_root/hypr/scripts/profile")"
+  case "$profile" in
+    ac|battery|solid|game) ;;
+    *) echo "install.sh: неизвестный профиль оформления" >&2; return 1 ;;
+  esac
+  profile_link hypr/effects.lua "effects-$profile.lua"
+  profile_link eww/eww.css "eww-$profile.css"
+  profile_link rofi/theme.rasi "theme-$profile.rasi"
+  profile_link swayosd/theme.css "theme-$profile.css"
+  profile_link mako/config "config-$profile"
+}
+
+profile_link() {
+  local dest="$repo_root/$1" target="$2"
+  # Сохраняем и обычные файлы, и любые существующие ссылки, включая битые.
+  if [ -e "$dest" ] || [ -L "$dest" ]; then return 0; fi
+  if [ ! -f "${dest%/*}/$target" ]; then
+    echo "install.sh: отсутствует файл профиля $target" >&2
+    return 1
+  fi
+  ln -s "$target" "$dest"
+}
+
 link_agent_paths() {
   link_path "$repo_root/ai/AGENTS.md" "$HOME/.agents/AGENTS.md"
   link_path "$repo_root/ai/AGENTS.md" "$HOME/.codex/AGENTS.md"
@@ -113,6 +140,7 @@ case "${1:-}" in
     check_deps
     ;;
   "")
+    install_profile_links
     for app in "${APPS[@]}"; do
       link_app "$app"
     done

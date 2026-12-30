@@ -61,6 +61,13 @@ check install - "симлинки по реестру" bash -c '
   for d in nvim zsh starship foot hypr eww net rofi mako swayosd yazi mpv git MangoHud zathura zed lazygit btop fzf ai; do
     link "$XDG_CONFIG_HOME/$d" "$1/${d,,}"
   done
+  profile="$("$1/hypr/scripts/profile")" || exit 1
+  case "$profile" in ac|battery|solid|game) ;; *) exit 1 ;; esac
+  link "$1/hypr/effects.lua" "$1/hypr/effects-$profile.lua"
+  link "$1/eww/eww.css" "$1/eww/eww-$profile.css"
+  link "$1/rofi/theme.rasi" "$1/rofi/theme-$profile.rasi"
+  link "$1/swayosd/theme.css" "$1/swayosd/theme-$profile.css"
+  link "$1/mako/config" "$1/mako/config-$profile"
   link "$HOME/.agents/AGENTS.md" "$1/ai/AGENTS.md"
   link "$HOME/.codex/AGENTS.md" "$1/ai/AGENTS.md"
   link "$HOME/.claude/CLAUDE.md" "$1/ai/CLAUDE.md"
