@@ -147,10 +147,10 @@ PROFILED_DEST = {
 # (у solid анимации выключены только для окон, не целиком) — уточнение раньше
 # времени не нужно: полноценное переключение профилей — DSN-S7 (R6.10).
 PROFILE_EFFECTS = {
-    "ac":      {"shadow": True,  "dim": True,  "anim": True,  "terminal_opaque": False},
-    "battery": {"shadow": False, "dim": True,  "anim": True,  "terminal_opaque": True},
-    "solid":   {"shadow": True,  "dim": True,  "anim": False, "terminal_opaque": True},
-    "game":    {"shadow": False, "dim": False, "anim": False, "terminal_opaque": False},
+    "ac":      {"shadow": True,  "dim": True,  "anim": True},
+    "battery": {"shadow": False, "dim": True,  "anim": True},
+    "solid":   {"shadow": True,  "dim": True,  "anim": False},
+    "game":    {"shadow": False, "dim": False, "anim": False},
 }
 
 HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -250,13 +250,14 @@ def hue_diff(a: float, b: float) -> float:
 
 # ------------------------------------------------------------------- checks --
 
+def finite_number(value: object) -> TypeGuard[int | float]:
+    # bool в Python — подкласс int, а в Lua не участвует в арифметике.
+    return type(value) is int or (type(value) is float and math.isfinite(value))
+
+
 def check_motion(motion: dict) -> list[str]:
     if not isinstance(motion, dict):
         return ["схема: [motion] должна быть таблицей"]
-
-    def finite_number(value: object) -> TypeGuard[int | float]:
-        # bool в Python — подкласс int, а в Lua не участвует в арифметике.
-        return type(value) is int or (type(value) is float and math.isfinite(value))
 
     errs = []
     for key, low, high in (
@@ -313,9 +314,16 @@ def check_schema(p: dict) -> list[str]:
     for profile, alphas in p.get("glass", {}).items():
         if profile == "rim":
             continue
+        blur = p.get("blur", {}).get(profile, {}).get("enabled", profile == "ac")
         for level, a in alphas.items():
-            if not 0 <= a <= 1:
+            if not finite_number(a) or not 0 <= a <= 1:
                 errs.append(f"схема: glass.{profile}.{level}={a} вне [0,1]")
+            elif not blur and a < 0.94:
+                errs.append(f"DSN-MAT-4: glass.{profile}.{level} без размытия требует альфу >= 0.94")
+        # У работающего Foot один colors.ini. Hyprland может только сохранить
+        # исходную альфу окна или полностью убрать её через force_rgbx.
+        if alphas.get("window") not in (p["glass"].get("ac", {}).get("window"), 1.0):
+            errs.append(f"DSN-PWR-3: для Foot glass.{profile}.window должна совпадать с ac или равняться 1")
     for name, variant in p.get("variant", {}).items():
         if "accent" not in variant or not HEX_RE.match(variant["accent"]):
             errs.append(f"схема: variant.{name}.accent не HEX")
@@ -605,7 +613,7 @@ def flatten_tokens(p: dict, variant_name: str, profile_name: str) -> dict[str, s
     tokens["glass_popup_alpha_hex"] = alpha_to_hex(glass["popup"])
     tokens["glass_rim_alpha_hex"] = alpha_to_hex(p["glass"]["rim"])
 
-    tokens["term_alpha"] = str(glass["window"])
+    tokens["term_alpha"] = str(p["glass"]["ac"]["window"])
 
     # DSN-CMP-19 (R7.2): альфа фона OSD mpv — фиксированная константа
     # применения правила (>= 0.85), не зависит от профиля эффектов (DSN-EXC-1:
@@ -633,7 +641,7 @@ def flatten_tokens(p: dict, variant_name: str, profile_name: str) -> dict[str, s
     tokens["fx_dim"] = lua_bool(fx["dim"])
     tokens["fx_anim"] = lua_bool(fx["anim"])
     tokens["fx_k"] = "1.0" if profile_name != "battery" else str(motion["battery_factor"])
-    tokens["fx_terminal_opaque"] = lua_bool(fx["terminal_opaque"])
+    tokens["fx_terminal_opaque"] = lua_bool(glass["window"] == 1.0)
 
     tokens["variant"] = variant_name
     tokens["profile"] = profile_name

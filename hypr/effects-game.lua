@@ -14,5 +14,5 @@ return {
   dim = false,
   anim = false,
   k = 1.0,
-  terminal_opaque = false,
+  terminal_opaque = true,
 }
